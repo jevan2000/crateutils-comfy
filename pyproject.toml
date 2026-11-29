@@ -1,6 +1,6 @@
 [project]
 name = "crateutils-comfy"
-description = "CrateUtils-Comfy for ComfyUI: a task scheduler, folder and file watchers that run your workflow on their own, and an Export File node for PNG/16-bit, JPEG, WebP, AVIF, TIFF, EXR, GIF/APNG, PDF and video."
+description = "CrateUtils-Comfy for ComfyUI: a task scheduler, folder and file watchers, a browser-rendered SVG Page node with library fonts and font substitution, and an Export File node for PNG/16-bit, JPEG, WebP, AVIF, TIFF, EXR, GIF/APNG, PDF and video."
 version = "0.7.0"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
