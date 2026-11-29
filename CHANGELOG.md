@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.7.0 (2026-11-29)
+
+- The **Font** node's dropdown is now grouped by style. Clicking it offers Serif, Slab, Sans,
+  Display, Script, Mono, Decorative and Other as submenus, so a face can be found by the kind of
+  font it is instead of scrolling a flat list of 136. Empty groups are not shown.
+- The style comes from the font library's own `catalog.json` where it has an entry (121 of the
+  136 faces here), then from any other face of the same family, then from a short keyword list
+  on the family name, and otherwise it says **Other** rather than guessing. Fonts carry no usable
+  style metadata of their own: `sFamilyClass` is 0 on every file in the library and panose is
+  mostly zeroes, so the catalog is the only accurate source.
+- `/crateutils-comfy/svg/fonts` now also returns a `category` per face and a `groups` list, both
+  additive. Editing `catalog.json` rebuilds the listing without a restart, but deliberately does
+  **not** change the render signature, so it does not redraw every cached page.
+- The menu is built with the frontend's own `LiteGraph.ContextMenu`, so it looks native, and the
+  widget stays a real Combo: `widgets_values`, validation and the API prompt are untouched, and
+  the value shown on the node is still plain `Montserrat — Bold`. Left/right clicks in the
+  widget's arrow strips still step through the list. If the menu cannot be built on some future
+  frontend, the handler falls back to the stock flat list instead of leaving a dead widget.
+- Checked on both :8195 (frontend 1.55.18) and :8191 (1.51.9): the same eight groups, the same
+  submenu contents, picking a face repaints the preview, and the fixture sweep is still 7/7
+  pixel-identical.
+
+## 0.6.0 (2026-11-28)
+
+- New **Font** node: one dropdown of every face in the font folder (`Montserrat — Bold`), with
+  a preview drawn by the browser using the face's own bytes, so it shows the face the render
+  will use rather than a system approximation.
+- New **Font Select** node: replaces the fonts an SVG names with the connected font. One family
+  per line, or `*` for every font in the page; an optional `svg_path` lists the families the
+  document uses so the names can be copied rather than guessed; an optional `more` input chains
+  a second Font Select, and the node nearer the page wins for a family named twice.
+- SVG Page gains an optional **`font_map`** input. It is a link input with no widget, so
+  `widgets_values` is unchanged and every saved workflow still loads (checked against the live
+  frontend, including a file saved before `fonts` existed).
+- A replaced family is rewritten wherever the document names it — the attribute, a `style`
+  attribute, or a class rule in a `<style>` block — and drawn in the chosen face declared for
+  the whole weight range, so a bold heading renders that face as itself instead of a
+  synthesised bold. Every other family is untouched.
+- The warning line names each replacement (`font replaced: Montserrat → Anton`) and says when a
+  family you listed is not in the page at all.
+- The render cache key is now `v3` and carries a hash of the substitution map, so changing a
+  rule redraws the page instead of serving the cached one. The hash is FNV-1a, chosen so the
+  browser can compute the same value synchronously (`crypto.subtle` is async and unavailable on
+  a plain-HTTP address).
+- Verified on :8195: a queued run with Font → Font Select → SVG Page produces an image
+  **pixel-identical** to the node's own preview (0 of 718,200 bytes differ), the fixture sweep
+  is still 7/7 pixel-identical with no map connected, and `*` and a missing family both behave.
+
+## 0.5.0 (2026-11-28)
+
+- SVG Page: new **`fonts`** input. Text is now drawn in the fonts the document names, taken
+  from a **font folder** (`"fonts_folder"` in `config.json`, beside `allowed_folders`) and
+  embedded inside the SVG as a `data:` URI before the browser draws it. An SVG loaded through
+  an `<img>` is a separate document that cannot see the page's fonts or fetch a font over
+  HTTP — measured, not assumed — so embedding is the only way the preview and the output can
+  both be right. Only the families the document names are embedded.
+- The warning is now honest about which case you are in: `font not in the font folder and not
+  installed` when a font cannot be supplied, and nothing at all when it can.
+- Two new routes under `/crateutils-comfy/svg/`: `fonts` (the list, with a signature of the
+  folder) and `font` (the bytes). Font names are relative to the folder and a path that
+  escapes it is refused, the same rule the SVG routes already use. With no `fonts_folder` the
+  list is empty and nothing else changes.
+- The SVG cache key is now `v2` and carries the `fonts` mode plus the font folder's signature,
+  so adding or replacing a font redraws the pages that used it instead of serving the old
+  picture. Old cached renders are ignored, not mismatched.
+- `fonts` is appended last with a default, so workflows saved before it load and behave
+  exactly as they did (checked: a file saved without the value restores all six inputs and
+  leaves `fonts` at `as drawn`).
+- Font names are read from the font's own `name` table: `fontTools` when it is installed,
+  otherwise a small stdlib reader (the two agree on all 161 files in the library). The style
+  label comes from the weight class and italic flag, because Google Fonts' static exports of a
+  variable family often still say "Thin" on every file.
+- Checked on :8195: the fixture sweep is 7/7 pixel-identical with a font folder configured, and
+  a production logo naming Playfair Display and DM Serif Display now renders in both instead
+  of a substitute serif.
+
 ## 0.4.1 (2026-11-27)
 
 - SVG Page: the **Browse for .svg…** button now keeps its slot in `widgets_values` on every

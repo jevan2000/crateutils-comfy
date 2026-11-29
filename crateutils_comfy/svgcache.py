@@ -32,7 +32,15 @@ PENDING_TTL = 120.0  # a request older than this is not answered; the node has g
 
 BACKGROUNDS = ["transparent", "white", "page colour"]
 BACKGROUND_KEY = {"transparent": "transparent", "white": "white", "page colour": "page"}
-KEY_RE = re.compile(r"^v1_[0-9a-f]{16}_p\d+_l[a-z0-9-]*_\d+x\d+_(transparent|white|page)$")
+
+# How text is drawn. "as drawn" embeds the library fonts in the page before the
+# browser draws it, so the picture on the node and the picture in the graph stay
+# the same pixels. The key format carries this, and a hash of the font folder, so
+# adding or replacing a font redraws the pages that used it.
+FONT_MODES = ["as drawn"]
+FONT_KEY = {"as drawn": "f0"}
+
+KEY_RE = re.compile(r"^v3_[0-9a-f]{16}_p\d+_l[a-z0-9-]*_\d+x\d+_(transparent|white|page)_f\d+_[0-9a-f]{8}_m[0-9a-f]{8}$")
 
 
 def cache_dir() -> Path:
@@ -57,9 +65,17 @@ def label_slug(label: str) -> str:
     return s[:24] or "x"
 
 
-def cache_key(digest: str, page: int, page_label: str, width: int, height: int, background: str) -> str:
+def cache_key(digest: str, page: int, page_label: str, width: int, height: int, background: str,
+              fonts: str = "as drawn", font_sig: str = "", map_sig: str = "") -> str:
     bg = BACKGROUND_KEY.get(background, "transparent")
-    return f"v1_{digest[:16]}_p{max(1, int(page))}_l{label_slug(page_label)}_{int(width)}x{int(height)}_{bg}"
+    mode = FONT_KEY.get(fonts, FONT_KEY["as drawn"])
+    return (f"v3_{digest[:16]}_p{max(1, int(page))}_l{label_slug(page_label)}"
+            f"_{int(width)}x{int(height)}_{bg}_{mode}_{_hex8(font_sig)}_m{_hex8(map_sig)}")
+
+
+def _hex8(value: str) -> str:
+    """Eight hex digits, or zeroes: "no folder" and "no map" are both all zeroes."""
+    return re.sub(r"[^0-9a-f]", "", (value or "").lower())[:8].ljust(8, "0")
 
 
 def cache_path(key: str) -> Path:
@@ -120,12 +136,15 @@ class Render:
     width: int
     height: int
     background: str
+    fonts: str = "as drawn"
+    font_map: list = field(default_factory=list)
     created: float = field(default_factory=time.time)
     done: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def as_request(self) -> dict:
         return {"key": self.key, "path": self.path, "page": self.page, "page_label": self.page_label,
-                "width": self.width, "height": self.height, "background": self.background}
+                "width": self.width, "height": self.height, "background": self.background,
+                "fonts": self.fonts, "font_map": self.font_map}
 
 
 _lock = threading.Lock()
@@ -133,7 +152,7 @@ _pending: dict[str, Render] = {}
 
 
 def request(key: str, path: str, page: int, page_label: str, width: int, height: int,
-            background: str) -> Render:
+            background: str, fonts: str = "as drawn", font_map=None) -> Render:
     """Register a page to draw, or return the one already registered for this key."""
     now = time.time()
     with _lock:
@@ -145,7 +164,8 @@ def request(key: str, path: str, page: int, page_label: str, width: int, height:
                 oldest = min(_pending.values(), key=lambda x: x.created)
                 _pending.pop(oldest.key, None)
             r = Render(key=key, path=str(path), page=int(page), page_label=str(page_label or ""),
-                       width=int(width), height=int(height), background=str(background or "transparent"))
+                       width=int(width), height=int(height), background=str(background or "transparent"),
+                       fonts=str(fonts or "as drawn"), font_map=list(font_map or []))
             _pending[key] = r
         return r
 

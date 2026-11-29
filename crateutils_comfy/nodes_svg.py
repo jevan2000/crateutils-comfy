@@ -14,6 +14,7 @@ from comfy_api.latest import IO
 
 from . import svgcache
 from .nodes_files import _lines, _load
+from .nodes_fonts import FONT_MAP
 from .nodes_triggers import ROOT
 
 CAT = f"{ROOT}/Files"
@@ -54,6 +55,13 @@ class CUCSvgPage(IO.ComfyNode):
                 IO.Combo.Input("background", options=svgcache.BACKGROUNDS, default="transparent",
                                tooltip="What to draw behind the artwork: white or the Inkscape page colour make "
                                        "an opaque image; transparent keeps alpha, which arrives on the mask"),
+                IO.Combo.Input("fonts", options=svgcache.FONT_MODES, default="as drawn",
+                               tooltip="Draw text in the fonts in the CrateUtils-Comfy font folder. 'as drawn' "
+                                       "uses the fonts Inkscape named; text in a font that is not installed on "
+                                       "this machine is substituted, and the node says which"),
+                FONT_MAP.Input("font_map", optional=True,
+                               tooltip="Replace named fonts in this page: connect a Font Select node. "
+                                       "Replaced families are drawn in the font you chose instead"),
             ],
             outputs=[IO.Image.Output(display_name="image"),
                      IO.Mask.Output(display_name="mask", tooltip="Like Load Image: 1 = transparent"),
@@ -63,8 +71,8 @@ class CUCSvgPage(IO.ComfyNode):
 
     @classmethod
     def fingerprint_inputs(cls, svg_path="", page=1, page_label="", width=0, height=0,
-                           background="transparent", **kw):
-        from . import comfy_glue
+                           background="transparent", fonts="as drawn", font_map=None, **kw):
+        from . import comfy_glue, fonts as fontlib
 
         sig = []
         for p in _lines(svg_path)[:1]:
@@ -73,13 +81,15 @@ class CUCSvgPage(IO.ComfyNode):
                 sig.append((p, st.st_size, st.st_mtime_ns))
             except (OSError, ValueError):
                 sig.append((p, None))
-        return tuple(sig) + (page, page_label, width, height, background)
+        return tuple(sig) + (page, page_label, width, height, background, fonts,
+                             _font_signature(), fontlib.map_hash(font_map))
 
     @classmethod
-    def execute(cls, svg_path, page=1, page_label="", width=0, height=0, background="transparent"):
+    def execute(cls, svg_path, page=1, page_label="", width=0, height=0, background="transparent",
+                fonts="as drawn", font_map=None):
         import torch
 
-        from . import comfy_glue
+        from . import comfy_glue, fonts as fontlib
 
         lines = _lines(svg_path)
         if not lines:
@@ -99,10 +109,13 @@ class CUCSvgPage(IO.ComfyNode):
             raise ValueError(f"{f.name} is {size // (1024 * 1024)} MB, over the "
                              f"{svgcache.MAX_SVG_BYTES // (1024 * 1024)} MB limit")
 
-        key = svgcache.cache_key(svgcache.file_hash(f), page, page_label, width, height, background)
+        sig = _font_signature()
+        rules = list(font_map or [])
+        key = svgcache.cache_key(svgcache.file_hash(f), page, page_label, width, height, background,
+                                 fonts, sig, fontlib.map_hash(rules))
         png = svgcache.cache_path(key)
         if not png.is_file():
-            svgcache.request(key, str(f), page, page_label, width, height, background)
+            svgcache.request(key, str(f), page, page_label, width, height, background, fonts, rules)
             drawn = svgcache.wait(key, RENDER_TIMEOUT)
             if drawn is None:
                 raise ValueError(NO_BROWSER)
@@ -111,6 +124,22 @@ class CUCSvgPage(IO.ComfyNode):
         rgb, a = _load(png)
         h, w = rgb.shape[:2]
         return IO.NodeOutput(torch.from_numpy(rgb[None]), torch.from_numpy((1.0 - a)[None]), w, h, f.stem)
+
+
+def _font_signature() -> str:
+    """The font folder's fingerprint, or "" when no folder is configured.
+
+    It is part of the cache key, so a font added or replaced in the folder redraws
+    the pages that used it instead of being served from the cache. The frontend
+    gets the same value from ``/svg/fonts``.
+    """
+    from . import comfy_glue, fonts
+
+    try:
+        root = fonts.folder(comfy_glue.user_dir() / "config.json")
+        return fonts.signature(root)
+    except (OSError, ValueError):
+        return ""
 
 
 NODES = [CUCSvgPage]

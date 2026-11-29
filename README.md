@@ -11,6 +11,8 @@ Utility nodes for ComfyUI that run your workflow on their own and save it the wa
 | **Folder Batch** | Runs the workflow once for every file already in a folder, one at a time, pausable. |
 | **Load Image (Path)** | Loads an image from a path, such as the path a watcher outputs. |
 | **SVG Page (Inkscape)** | Draws one page of an Inkscape `.svg` in the browser, shows it on the node, and outputs it as an image. |
+| **Font** | Picks one font from your font folder and shows it on the node. Connect it to Font Select. |
+| **Font Select** | Replaces the fonts an SVG names with the connected font, then feeds an SVG Page node. |
 | **JSON Field** | Picks one value out of JSON, e.g. a webhook's payload. |
 | **Copy / Move Files** | Copies or moves files to another folder: finished exports to a share, a processed input into "done". |
 | **Notify** | A Windows toast, Discord message or ntfy push (with the picture) when the workflow finishes, and when it fails. |
@@ -19,7 +21,7 @@ Utility nodes for ComfyUI that run your workflow on their own and save it the wa
 Plus the **Triggers** side panel: every armed trigger with pause, fire and disarm, its run
 history, and a CSV log of every triggered run.
 
-Version 0.4.1. Changes are in [CHANGELOG.md](CHANGELOG.md).
+Version 0.7.0. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -147,11 +149,62 @@ you pick from a folder that is not allowed yet, the node asks once and adds that
 `allowed_folders`; nothing else in the config changes. The button is not saved into the workflow,
 so older workflows and the API prompt are unaffected.
 
-**Text:** a font that is not installed on the PC running ComfyUI is drawn in a substitute, and
-the node says which ones (`font substituted: Montserrat`). It measures the text to find out,
-because `document.fonts.check()` reports fonts as present when they are not. For exact type,
-use **Text → Object to Path** in Inkscape. Spot colours (`device-cmyk()`) are reported too,
-because the browser falls back to the hex colour beside them.
+**Text:** text is drawn in the fonts Inkscape named. An SVG loaded through an `<img>` cannot see
+the page's fonts, so **`fonts`** decides how the node gets them:
+
+- `as drawn` (the default) takes the fonts from the **font folder** and embeds the ones the
+  document actually names inside the SVG before the browser draws it. A font that is not in
+  the folder and not installed on the PC is drawn in a substitute, and the node says which
+  ones (`font not in the font folder and not installed: Montserrat`). It measures the text to
+  find out, because `document.fonts.check()` reports fonts as present when they are not.
+- For exact type with no substitution at all, use **Text → Object to Path** in Inkscape.
+
+The font folder is one key in the config, beside `allowed_folders`:
+
+```json
+{"fonts_folder": "M:/creative-workspace/fonts"}
+```
+
+`.ttf` and `.otf` are read recursively, and names come from each font's own `name` table, so no
+index file has to be kept in step. Folders starting with `_` are skipped (a staging area, not
+the library), and when the same face exists in two folders the shorter path wins. `.ttc`
+collections are not used: CSS cannot pick a face inside one. With no `fonts_folder`, the node
+behaves exactly as before.
+
+Spot colours (`device-cmyk()`) are reported too, because the browser falls back to the hex
+colour beside them.
+
+## Font / Font Select
+
+Draw an SVG's text in a different font than the one it names, without touching the file.
+
+Wire **Font** → **Font Select** → an SVG Page node's `font_map` input.
+
+- **Font** shows every face in your font folder, grouped by style. Clicking the box offers
+  Serif, Slab, Sans, Display, Script, Mono, Decorative and Other, each opening to the faces in
+  that group, so you can find something like the font you are replacing instead of scrolling a
+  list of 136. The groups come from your font library's `catalog.json` where it has them, then
+  from the family name, and anything left lands in Other rather than being guessed wrong. The
+  node draws a sample in the browser with the face's own bytes, so the preview is the face you
+  will get, not a system approximation.
+- **Font Select** takes that font and a list of the families to replace, one per line, exactly
+  as the SVG names them. `*` replaces every font in the page. Leave the list empty and the node
+  changes nothing, so it can sit in a chain doing nothing.
+- Point its optional `svg_path` at the same SVG and the node lists the families that file uses,
+  so you can copy the names across instead of guessing. That field only feeds the hint; it does
+  not change what the node does.
+
+Two Font Select nodes chained through `more` use two different fonts; the one nearer the SVG
+Page wins for a family named twice.
+
+The replaced text is drawn in exactly the face you picked, at whatever weight and size the
+document asked for — the face is declared for the whole weight range, so a bold heading renders
+that face as itself rather than a synthesised bold. Every other family is left alone and still
+comes from the font folder as usual. The node's warning line names each replacement
+(`font replaced: Montserrat → Anton`), and says so when a family you listed is not in the page.
+
+Mappings are part of the render cache key, so changing a rule redraws the page instead of
+serving the old picture.
 
 ## Copy / Move Files
 
@@ -216,6 +269,13 @@ input, output and temp folders by default. To allow more, create
 
 or set `CRATEUTILS_COMFY_ALLOWED_FOLDERS` (`;`-separated on Windows), then restart ComfyUI.
 
+The font folder the SVG Page node draws with is a separate key in the same file, and is not
+part of the allowed-folder grant:
+
+```json
+{"fonts_folder": "M:/creative-workspace/fonts"}
+```
+
 ## API
 
 The Arm button calls these routes; scripts can call them too:
@@ -228,6 +288,13 @@ The Arm button calls these routes; scripts can call them too:
 - `POST /crateutils-comfy/triggers/pause` `{"key", "paused": true|false}`.
 - `GET|POST /crateutils-comfy/hook/<id>`: a Webhook Trigger's URL (needs its token).
 - `GET /crateutils-comfy/runs.csv`: the run log.
+- `GET /crateutils-comfy/svg/fonts`: every font in the font folder, with its family, style, weight,
+  style group and the folder's signature. Empty with a note when no `fonts_folder` is set.
+- `GET /crateutils-comfy/svg/font?file=<relative path>`: one font's bytes; add `&b64=1` for base64.
+  Names are relative to the font folder and a path that escapes it is refused.
+
+The other `svg/*` routes (`source`, `pending`, `render`) are the browser's side of the SVG Page
+node and are not meant to be called by hand.
 
 Armed triggers are stored in `ComfyUI/user/crateutils-comfy/triggers.json` and the run log in
 `ComfyUI/user/crateutils-comfy/runs.csv` (fired at, trigger, title, kind, run, event, input files,

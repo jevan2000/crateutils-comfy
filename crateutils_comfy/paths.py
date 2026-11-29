@@ -40,6 +40,22 @@ def config_roots(config_file: str | os.PathLike | None) -> list[Path]:
     return out
 
 
+def fonts_folder(config_file: str | os.PathLike | None) -> Path | None:
+    """The one folder library fonts are read from, or None when it is not set.
+
+    This is a separate grant from ``allowed_folders``: it lets the browser draw
+    text in these fonts, and nothing else. See ``fonts.py``.
+    """
+    if not config_file or not Path(config_file).is_file():
+        return None
+    try:
+        data = json.loads(Path(config_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"CrateUtils-Comfy config {config_file} is not valid JSON: {e}") from e
+    raw = str(data.get("fonts_folder") or "").strip()
+    return _norm(raw) if raw else None
+
+
 def inside(path: Path, root: Path) -> bool:
     try:
         return os.path.commonpath([os.path.normcase(str(path)), os.path.normcase(str(root))]) == os.path.normcase(str(root))

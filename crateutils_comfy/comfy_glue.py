@@ -310,6 +310,26 @@ def add_routes() -> None:
                                   "hash": hashlib.sha256(body).hexdigest(),
                                   "text": body.decode("utf-8-sig", "replace")})
 
+    # --- Library fonts: the list, and the bytes. An SVG drawn through <img>
+    # cannot reach the page's fonts, so the browser embeds these bytes inside the
+    # SVG as a data: URI. See fonts.py.
+
+    @r.get("/crateutils-comfy/svg/fonts")
+    async def svg_fonts(request):
+        from . import fonts
+
+        status, payload = fonts.list_payload(user_dir() / "config.json")
+        return web.json_response(payload, status=status)
+
+    @r.get("/crateutils-comfy/svg/font")
+    async def svg_font(request):
+        from . import fonts
+
+        status, headers, body = fonts.font_payload(
+            user_dir() / "config.json", request.query.get("file", ""),
+            as_b64=bool(request.query.get("b64")))
+        return web.Response(body=body, status=status, headers=headers)
+
     @r.get("/crateutils-comfy/svg/pending")
     async def svg_pending(request):
         from . import svgcache

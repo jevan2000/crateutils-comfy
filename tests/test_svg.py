@@ -30,12 +30,31 @@ class Keys(unittest.TestCase):
 
     def test_key_shape(self):
         k = svgcache.cache_key(DIGEST, 2, "Home Page", 800, 600, "page colour")
-        self.assertEqual(k, f"v1_{DIGEST[:16]}_p2_lhome-page_800x600_page")
+        self.assertEqual(k, f"v3_{DIGEST[:16]}_p2_lhome-page_800x600_page_f0_00000000_m00000000")
         self.assertTrue(svgcache.KEY_RE.match(k))
+
+    def test_the_font_mode_and_folder_are_part_of_the_key(self):
+        base = svgcache.cache_key(DIGEST, 1, "", 100, 100, "transparent")
+        self.assertNotEqual(base, svgcache.cache_key(DIGEST, 1, "", 100, 100, "transparent",
+                                                      font_sig="a1b2c3d4e5f60718"))
+        self.assertTrue(svgcache.cache_key(DIGEST, 1, "", 1, 1, "transparent",
+                                           font_sig="a1b2c3d4e5f60718").endswith("_f0_a1b2c3d4_m00000000"))
+        self.assertTrue(base.endswith("_f0_00000000_m00000000"))  # no folder: a stable placeholder
+
+    def test_the_substitution_map_is_part_of_the_key(self):
+        base = svgcache.cache_key(DIGEST, 1, "", 100, 100, "transparent")
+        other = svgcache.cache_key(DIGEST, 1, "", 100, 100, "transparent", map_sig="deadbeef")
+        self.assertNotEqual(base, other)
+        self.assertTrue(other.endswith("_f0_00000000_mdeadbeef"))
+
+    def test_an_older_key_is_not_accepted_any_more(self):
+        for old in (f"v1_{DIGEST[:16]}_p1_lx_100x100_transparent",
+                    f"v2_{DIGEST[:16]}_p1_lx_100x100_transparent_f0_00000000"):
+            self.assertFalse(svgcache.KEY_RE.match(old), old)
 
     def test_page_is_at_least_one(self):
         k = svgcache.cache_key(DIGEST, 0, "", 0, 0, "white")
-        self.assertTrue(k.startswith(f"v1_{DIGEST[:16]}_p1_"))
+        self.assertTrue(k.startswith(f"v3_{DIGEST[:16]}_p1_"))
 
     def test_every_parameter_changes_the_key(self):
         base = svgcache.cache_key(DIGEST, 1, "", 100, 100, "transparent")
@@ -51,7 +70,7 @@ class Keys(unittest.TestCase):
         self.assertNotIn(base, variants)
 
     def test_unknown_background_falls_back_to_transparent(self):
-        self.assertTrue(svgcache.cache_key(DIGEST, 1, "", 1, 1, "chartreuse").endswith("_transparent"))
+        self.assertIn("_transparent_", svgcache.cache_key(DIGEST, 1, "", 1, 1, "chartreuse"))
 
 
 class Cache(unittest.TestCase):
@@ -148,7 +167,13 @@ class Requests(unittest.TestCase):
         req, = svgcache.list_pending()
         self.assertEqual(req, {"key": self.key, "path": "D:/art/page.svg", "page": 2,
                                "page_label": "Home Page", "width": 800, "height": 600,
-                               "background": "white"})
+                               "background": "white", "fonts": "as drawn", "font_map": []})
+
+    def test_request_carries_the_substitution_map(self):
+        rules = [{"family": "Montserrat", "file": "commercial/Montserrat/Montserrat-Bold.ttf"}]
+        svgcache.request(self.key, "a.svg", 1, "", 0, 0, "transparent", font_map=rules)
+        req, = svgcache.list_pending()
+        self.assertEqual(req["font_map"], rules)
 
     def test_wait_gives_up_when_nothing_draws(self):
         svgcache.request(self.key, "a.svg", 1, "", 0, 0, "transparent")
