@@ -159,20 +159,25 @@ class Bytes(Folder):
         self.assertIn(b"not in the fonts folder", body)
 
     def test_traversal_is_refused_and_the_path_is_not_echoed(self):
+        # A backslash counts as a separator on every platform, so a Windows-style
+        # traversal is refused on Linux too rather than read as one odd file name.
         for attempt in ("../../etc/passwd", "..\\..\\windows\\win.ini",
-                        str(self.dir / "config.json"), "ofl/../../config.json"):
+                        "..\\..\\..\\secret", str(self.dir / "config.json"),
+                        "ofl/../../config.json"):
             status, _, body = fonts.font_payload(self.cfg, attempt)
             self.assertEqual(status, 403, attempt)
             text = body.decode().lower()
             self.assertNotIn(str(self.dir).lower(), text)
             self.assertNotIn("passwd", text)
             self.assertNotIn("win.ini", text)
+            self.assertNotIn("secret", text)
 
     def test_a_non_font_file_is_refused(self):
         (self.lib / "notes.txt").write_text("hello", encoding="utf-8")
         status, _, body = fonts.font_payload(self.cfg, "notes.txt")
         self.assertEqual(status, 403)
         self.assertIn(b".ttf and .otf", body)
+        self.assertNotIn(b"notes.txt", body)  # the name is not echoed back
 
     def test_unconfigured_reading_says_what_to_do(self):
         status, _, body = fonts.font_payload(write_config(self.dir), "a.ttf")

@@ -193,7 +193,9 @@ def resolve(root: Path | None, rel: str) -> Path:
     raw = str(rel or "").strip().strip('"').strip("'")
     if not raw:
         raise ValueError("No font file was named.")
-    p = Path(os.path.expandvars(os.path.expanduser(raw)))
+    # Treat a backslash as a separator on every platform: a Windows-style path in a
+    # request must be refused as a traversal on Linux too, not read as one odd name.
+    p = Path(os.path.expandvars(os.path.expanduser(raw.replace("\\", "/"))))
     if p.is_absolute():
         raise ValueError("Font names are relative to the fonts_folder, so an absolute path is not accepted.")
     full = paths._norm(root / p)
@@ -202,7 +204,7 @@ def resolve(root: Path | None, rel: str) -> Path:
         # resolved to would leak the layout this check exists to protect.
         raise ValueError("That path is outside the fonts folder, so it cannot be read.")
     if full.suffix.lower() not in FONT_SUFFIXES:
-        raise ValueError(f"Only .ttf and .otf fonts can be read, and {full.name} is neither.")
+        raise ValueError("Only .ttf and .otf fonts can be read.")
     return full
 
 
